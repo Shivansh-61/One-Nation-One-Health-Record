@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft,
@@ -11,9 +11,15 @@ import {
   FileText,
   Lock,
   Activity,
+  Edit3,
+  Trash2,
+  Printer,
+  X,
+  CheckCircle2,
 } from 'lucide-react';
 import ProtectedRoute from '../../../components/ProtectedRoute';
 import DashboardLayout from '../../../components/DashboardLayout';
+import ConfirmModal from '../../../components/ConfirmModal';
 import { useAuth } from '../../../context/AuthContext';
 import { useHealth } from '../../../context/HealthContext';
 
@@ -22,9 +28,26 @@ function MedicalRecordDetailsContent() {
   const id = params?.id;
   const router = useRouter();
   const { currentUser } = useAuth();
-  const { records, patients, prescriptions, hasConsent } = useHealth();
+  const {
+    records,
+    patients,
+    prescriptions,
+    hasConsent,
+    updateMedicalRecord,
+    deleteMedicalRecord,
+  } = useHealth();
 
   const record = records.find((r) => r.id === id);
+
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDiagnosis, setEditDiagnosis] = useState('');
+  const [editSymptoms, setEditSymptoms] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editStatus, setEditStatus] = useState('Verified');
+  const [editFollowUp, setEditFollowUp] = useState('');
+  const [banner, setBanner] = useState('');
 
   if (!record) {
     return (
@@ -53,20 +76,106 @@ function MedicalRecordDetailsContent() {
     (currentUser?.role === 'patient' && currentUser.entityId === record.patientId) ||
     hasConsent(record.patientId, currentUser?.entityId, 'Medical Records');
 
+  const isDoctor = currentUser?.role === 'doctor';
+
+  const openEditModal = () => {
+    setEditTitle(record.title || '');
+    setEditDiagnosis(record.diagnosis || '');
+    setEditSymptoms(record.symptoms || '');
+    setEditNotes(record.notes || '');
+    setEditStatus(record.status || 'Verified');
+    setEditFollowUp(record.followUpDate || '');
+    setShowEditModal(true);
+  };
+
+  const handleSaveEdit = (e) => {
+    e.preventDefault();
+    if (!editTitle.trim() || !editDiagnosis.trim()) return;
+    updateMedicalRecord(
+      record.id,
+      {
+        title: editTitle.trim(),
+        diagnosis: editDiagnosis.trim(),
+        symptoms: editSymptoms.trim(),
+        notes: editNotes.trim(),
+        status: editStatus,
+        followUpDate: editFollowUp || null,
+      },
+      currentUser?.name
+    );
+    setShowEditModal(false);
+    setBanner('Medical record updated and saved to localStorage.');
+  };
+
+  const handleConfirmDelete = () => {
+    deleteMedicalRecord(record.id, currentUser?.name);
+    setShowDeleteConfirm(false);
+    router.replace('/records');
+  };
+
   return (
     <DashboardLayout
       title="Medical Record Details"
       subtitle={`Record Reference: ${record.id} • ${record.category}`}
       actions={
-        <button
-          type="button"
-          onClick={() => router.back()}
-          className="btn btn-outline btn-sm"
-        >
-          <ArrowLeft size={15} /> Back
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {isAuthorized && (
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="btn btn-soft btn-sm"
+            >
+              <Printer size={15} /> Print / PDF
+            </button>
+          )}
+          {isAuthorized && isDoctor && (
+            <>
+              <button
+                type="button"
+                onClick={openEditModal}
+                className="btn btn-outline btn-sm"
+              >
+                <Edit3 size={15} /> Edit Record
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(true)}
+                className="btn btn-outline btn-sm"
+                style={{ color: 'var(--danger)', borderColor: 'var(--danger-border)' }}
+              >
+                <Trash2 size={15} /> Delete
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => router.back()}
+            className="btn btn-outline btn-sm"
+          >
+            <ArrowLeft size={15} /> Back
+          </button>
+        </div>
       }
     >
+      {banner && (
+        <div
+          className="card"
+          style={{
+            padding: '12px 16px',
+            background: 'var(--success-bg)',
+            borderColor: 'var(--success-border)',
+            color: '#065f46',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: '0.88rem',
+            fontWeight: 600,
+          }}
+        >
+          <CheckCircle2 size={17} /> {banner}
+        </div>
+      )}
+
       {!isAuthorized ? (
         <div className="consent-lock-box">
           <Lock size={30} style={{ color: 'var(--warning)' }} />
@@ -150,6 +259,11 @@ function MedicalRecordDetailsContent() {
                 {record.symptoms && (
                   <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 6 }}>
                     <strong>Symptoms:</strong> {record.symptoms}
+                  </div>
+                )}
+                {record.observations && (
+                  <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                    <strong>Observations:</strong> {record.observations}
                   </div>
                 )}
               </div>
@@ -256,6 +370,112 @@ function MedicalRecordDetailsContent() {
           )}
         </div>
       )}
+
+      {/* Edit Record Modal */}
+      {showEditModal && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-panel">
+            <div className="modal-header">
+              <h3>Edit Medical Record — {record.id}</h3>
+              <button
+                type="button"
+                onClick={() => setShowEditModal(false)}
+                className="btn btn-ghost btn-sm"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEdit}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">Record Title</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Diagnosis</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={editDiagnosis}
+                    onChange={(e) => setEditDiagnosis(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Symptoms</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={editSymptoms}
+                    onChange={(e) => setEditSymptoms(e.target.value)}
+                  />
+                </div>
+                <div className="grid-2" style={{ gap: 10 }}>
+                  <div className="form-group">
+                    <label className="form-label">Record Status</label>
+                    <select
+                      className="form-control"
+                      value={editStatus}
+                      onChange={(e) => setEditStatus(e.target.value)}
+                    >
+                      <option value="Verified">Verified</option>
+                      <option value="Active">Active</option>
+                      <option value="Under Observation">Under Observation</option>
+                      <option value="Discharged">Discharged</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Follow-up Date</label>
+                    <input
+                      type="date"
+                      className="form-control"
+                      value={editFollowUp}
+                      onChange={(e) => setEditFollowUp(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Clinical Medical Notes</label>
+                  <textarea
+                    rows={4}
+                    className="form-control"
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  onClick={() => setShowEditModal(false)}
+                  className="btn btn-outline"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Save Record Updates
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      <ConfirmModal
+        isOpen={showDeleteConfirm}
+        title="Delete Medical Record"
+        message={`Are you sure you want to permanently delete "${record.title}" (${record.id})? This action cannot be undone.`}
+        confirmLabel="Delete Record"
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setShowDeleteConfirm(false)}
+      />
     </DashboardLayout>
   );
 }

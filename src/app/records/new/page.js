@@ -10,6 +10,8 @@ import {
   FileText,
   CheckCircle2,
   AlertCircle,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import ProtectedRoute from '../../../components/ProtectedRoute';
 import DashboardLayout from '../../../components/DashboardLayout';
@@ -28,6 +30,7 @@ function CreatePatientRecordContent() {
   );
 
   const today = new Date().toISOString().split('T')[0];
+  const defaultExpiry = new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
 
   // Patient Information
   const [selectedExistingId, setSelectedExistingId] = useState('');
@@ -41,17 +44,24 @@ function CreatePatientRecordContent() {
   const [recordTitle, setRecordTitle] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
   const [symptoms, setSymptoms] = useState('');
+  const [observations, setObservations] = useState('');
   const [medicalHistory, setMedicalHistory] = useState('');
   const [doctorName, setDoctorName] = useState(doctor?.name || currentUser?.name || '');
   const [hospitalName, setHospitalName] = useState(doctor?.hospital || currentUser?.organization || '');
   const [consultationDate, setConsultationDate] = useState(today);
   const [medicalNotes, setMedicalNotes] = useState('');
 
-  // Prescription Information
-  const [medicineName, setMedicineName] = useState('');
-  const [dosage, setDosage] = useState('');
-  const [frequency, setFrequency] = useState('Twice daily after meals');
-  const [duration, setDuration] = useState('');
+  // Multi-medicine Prescription Information
+  const [medicines, setMedicines] = useState([
+    {
+      name: '',
+      dosage: '',
+      frequency: 'Twice daily after meals',
+      duration: '',
+      instructions: '',
+    },
+  ]);
+  const [expiryDate, setExpiryDate] = useState(defaultExpiry);
   const [additionalInstructions, setAdditionalInstructions] = useState('');
 
   // Record Information
@@ -83,10 +93,32 @@ function CreatePatientRecordContent() {
     }
   };
 
+  const handleAddMedicine = () => {
+    setMedicines((prev) => [
+      ...prev,
+      {
+        name: '',
+        dosage: '',
+        frequency: 'Once daily',
+        duration: '',
+        instructions: '',
+      },
+    ]);
+  };
+
+  const handleUpdateMedicine = (idx, field, val) => {
+    setMedicines((prev) =>
+      prev.map((m, i) => (i === idx ? { ...m, [field]: val } : m))
+    );
+  };
+
+  const handleRemoveMedicine = (idx) => {
+    setMedicines((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   const validateForm = () => {
     const newErrors = {};
 
-    // Patient Info Validation
     if (!patientName.trim()) {
       newErrors.patientName = 'Patient name is required.';
     }
@@ -109,7 +141,6 @@ function CreatePatientRecordContent() {
       newErrors.contactNumber = 'Enter a valid 10-digit phone number (e.g., +91 98201 44510).';
     }
 
-    // Medical Info Validation
     if (!recordTitle.trim()) {
       newErrors.recordTitle = 'Record title is required.';
     }
@@ -132,17 +163,18 @@ function CreatePatientRecordContent() {
       newErrors.medicalNotes = 'Medical notes are required.';
     }
 
-    // Prescription conditional validation: if medicine name is provided, require dosage & duration
-    if (medicineName.trim()) {
-      if (!dosage.trim()) {
-        newErrors.dosage = 'Dosage is required when prescribing a medicine.';
+    // Validate each medicine row that has a medicine name entered
+    medicines.forEach((m, idx) => {
+      if (m.name.trim()) {
+        if (!m.dosage.trim()) {
+          newErrors[`med_dosage_${idx}`] = 'Dosage is required.';
+        }
+        if (!m.duration.trim()) {
+          newErrors[`med_duration_${idx}`] = 'Duration is required.';
+        }
       }
-      if (!duration.trim()) {
-        newErrors.duration = 'Duration is required when prescribing a medicine.';
-      }
-    }
+    });
 
-    // Record Info Validation
     if (!recordType) {
       newErrors.recordType = 'Record type is required.';
     }
@@ -173,6 +205,7 @@ function CreatePatientRecordContent() {
         recordTitle,
         diagnosis,
         symptoms,
+        observations,
         medicalHistory,
         doctorName,
         hospitalName,
@@ -180,10 +213,8 @@ function CreatePatientRecordContent() {
         medicalNotes,
       },
       prescriptionInfo: {
-        medicineName,
-        dosage,
-        frequency,
-        duration,
+        medicines,
+        expiryDate,
         instructions: additionalInstructions,
       },
       recordInfo: {
@@ -200,7 +231,7 @@ function CreatePatientRecordContent() {
   return (
     <DashboardLayout
       title="Create New Patient Medical Record"
-      subtitle="Add a structured clinical encounter, optional e-prescription, and ABHA health record"
+      subtitle="Add a structured clinical encounter, multi-medicine e-prescription, and ABHA health record"
       actions={
         <button
           type="button"
@@ -295,7 +326,7 @@ function CreatePatientRecordContent() {
                 onChange={(e) => handleSelectExistingPatient(e.target.value)}
                 aria-label="Autofill existing patient"
               >
-                <option value="">-- Autofill Existing Patient (Optional) --</option>
+                <option value="">-- Select Existing Patient by ABHA ID --</option>
                 {patients.map((pt) => (
                   <option key={pt.id} value={pt.id}>
                     {pt.name} ({pt.abhaId})
@@ -462,6 +493,20 @@ function CreatePatientRecordContent() {
                 </div>
               </div>
 
+              <div className="form-group">
+                <label className="form-label" htmlFor="med-observations">
+                  Medical Observations
+                </label>
+                <input
+                  id="med-observations"
+                  type="text"
+                  className="form-control"
+                  value={observations}
+                  onChange={(e) => setObservations(e.target.value)}
+                  placeholder="e.g., Chest clear on auscultation, BP 126/82 mmHg"
+                />
+              </div>
+
               <div className="grid-3" style={{ gap: 16 }}>
                 <div className="form-group">
                   <label className="form-label" htmlFor="med-doctor">
@@ -525,97 +570,142 @@ function CreatePatientRecordContent() {
             </div>
           </div>
 
-          {/* Section 3: Prescription Information */}
+          {/* Section 3: Multi-Medicine Prescription Information */}
           <div className="card">
             <div className="section-card-header">
               <h2 className="section-card-title">
                 <Pill size={19} style={{ color: 'var(--success)' }} />
                 Prescription Information
               </h2>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Optional — leave Medicine Name blank if no prescription is required
-              </span>
+              <button
+                type="button"
+                onClick={handleAddMedicine}
+                className="btn btn-soft btn-sm"
+              >
+                <Plus size={15} /> Add Another Medicine
+              </button>
             </div>
             <div className="section-card-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {medicines.map((med, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    border: '1px solid var(--border-light)',
+                    borderRadius: 12,
+                    padding: 14,
+                    background: 'var(--bg-page)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: '0.86rem', color: 'var(--text-navy)' }}>
+                      Medicine #{idx + 1}
+                    </strong>
+                    {medicines.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMedicine(idx)}
+                        className="btn btn-outline btn-sm"
+                        style={{ color: 'var(--danger)' }}
+                      >
+                        <Trash2 size={14} /> Remove
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid-2" style={{ gap: 12 }}>
+                    <div className="form-group">
+                      <label className="form-label">Medicine Name (optional)</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        value={med.name}
+                        onChange={(e) => handleUpdateMedicine(idx, 'name', e.target.value)}
+                        placeholder="e.g., Telmisartan 40mg Tablet"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">
+                        Dosage {med.name.trim() ? '*' : ''}
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        value={med.dosage}
+                        onChange={(e) => handleUpdateMedicine(idx, 'dosage', e.target.value)}
+                        placeholder="e.g., 1 tablet"
+                      />
+                      {errors[`med_dosage_${idx}`] && (
+                        <span className="form-error">{errors[`med_dosage_${idx}`]}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid-2" style={{ gap: 12 }}>
+                    <div className="form-group">
+                      <label className="form-label">Frequency</label>
+                      <select
+                        className="form-control"
+                        value={med.frequency}
+                        onChange={(e) => handleUpdateMedicine(idx, 'frequency', e.target.value)}
+                      >
+                        <option value="Once daily">Once daily</option>
+                        <option value="Twice daily after meals">Twice daily after meals</option>
+                        <option value="Three times daily">Three times daily</option>
+                        <option value="Every 8 hours">Every 8 hours</option>
+                        <option value="At bedtime">At bedtime</option>
+                        <option value="As needed (SOS)">As needed (SOS)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">
+                        Duration {med.name.trim() ? '*' : ''}
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        value={med.duration}
+                        onChange={(e) => handleUpdateMedicine(idx, 'duration', e.target.value)}
+                        placeholder="e.g., 14 days"
+                      />
+                      {errors[`med_duration_${idx}`] && (
+                        <span className="form-error">{errors[`med_duration_${idx}`]}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+
               <div className="grid-2" style={{ gap: 16 }}>
                 <div className="form-group">
-                  <label className="form-label" htmlFor="rx-med">
-                    Medicine Name
+                  <label className="form-label" htmlFor="rx-expiry">
+                    Prescription Expiry Date
                   </label>
                   <input
-                    id="rx-med"
-                    type="text"
+                    id="rx-expiry"
+                    type="date"
                     className="form-control"
-                    value={medicineName}
-                    onChange={(e) => setMedicineName(e.target.value)}
-                    placeholder="e.g., Telmisartan 40mg Tablet"
+                    value={expiryDate}
+                    onChange={(e) => setExpiryDate(e.target.value)}
                   />
                 </div>
-
                 <div className="form-group">
-                  <label className="form-label" htmlFor="rx-dosage">
-                    Dosage {medicineName.trim() ? '*' : ''}
+                  <label className="form-label" htmlFor="rx-instructions">
+                    Additional Instructions
                   </label>
                   <input
-                    id="rx-dosage"
+                    id="rx-instructions"
                     type="text"
                     className="form-control"
-                    value={dosage}
-                    onChange={(e) => setDosage(e.target.value)}
-                    placeholder="e.g., 1 tablet"
+                    value={additionalInstructions}
+                    onChange={(e) => setAdditionalInstructions(e.target.value)}
+                    placeholder="Dietary guidance, timing with meals, or precautions..."
                   />
-                  {errors.dosage && <span className="form-error">{errors.dosage}</span>}
                 </div>
-              </div>
-
-              <div className="grid-2" style={{ gap: 16 }}>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="rx-freq">
-                    Frequency
-                  </label>
-                  <select
-                    id="rx-freq"
-                    className="form-control"
-                    value={frequency}
-                    onChange={(e) => setFrequency(e.target.value)}
-                  >
-                    <option value="Once daily">Once daily</option>
-                    <option value="Twice daily after meals">Twice daily after meals</option>
-                    <option value="Three times daily">Three times daily</option>
-                    <option value="Every 8 hours">Every 8 hours</option>
-                    <option value="At bedtime">At bedtime</option>
-                    <option value="As needed (SOS)">As needed (SOS)</option>
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label" htmlFor="rx-duration">
-                    Duration {medicineName.trim() ? '*' : ''}
-                  </label>
-                  <input
-                    id="rx-duration"
-                    type="text"
-                    className="form-control"
-                    value={duration}
-                    onChange={(e) => setDuration(e.target.value)}
-                    placeholder="e.g., 14 days"
-                  />
-                  {errors.duration && <span className="form-error">{errors.duration}</span>}
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label" htmlFor="rx-instructions">
-                  Additional Instructions
-                </label>
-                <textarea
-                  id="rx-instructions"
-                  rows={2}
-                  className="form-control"
-                  value={additionalInstructions}
-                  onChange={(e) => setAdditionalInstructions(e.target.value)}
-                  placeholder="Dietary guidance, timing with meals, or precautions..."
-                />
               </div>
             </div>
           </div>
@@ -688,7 +778,6 @@ function CreatePatientRecordContent() {
             </div>
           </div>
 
-          {/* Submit Row */}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
             <button
               type="button"

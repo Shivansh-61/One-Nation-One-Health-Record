@@ -1,14 +1,16 @@
 'use client';
 
 import React from 'react';
-import { Pill, Calendar, CheckCircle2, Clock, Stethoscope } from 'lucide-react';
+import { Pill, Calendar, CheckCircle2, Clock, Stethoscope, Printer } from 'lucide-react';
 
 export default function PrescriptionCard({
   prescription,
   patientName,
   canDispense = false,
+  canPrint = false,
   onToggleMedicine,
   onMarkFulfilled,
+  onPrint,
 }) {
   const statusTone =
     prescription.status === 'Fulfilled'
@@ -29,6 +31,17 @@ export default function PrescriptionCard({
           </div>
           <h4 style={{ fontSize: '1rem', fontWeight: 700 }}>{prescription.diagnosis}</h4>
         </div>
+
+        {canPrint && (
+          <button
+            type="button"
+            onClick={() => (onPrint ? onPrint(prescription) : window.print())}
+            className="btn btn-outline btn-sm"
+            title="Print or Save Prescription as PDF"
+          >
+            <Printer size={14} /> Print
+          </button>
+        )}
       </div>
 
       {patientName && (
@@ -42,8 +55,13 @@ export default function PrescriptionCard({
           <Stethoscope size={14} /> {prescription.doctorName}
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          <Calendar size={14} /> {prescription.date}
+          <Calendar size={14} /> Issued: {prescription.date}
         </span>
+        {prescription.expiryDate && (
+          <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+            Valid Until: {prescription.expiryDate}
+          </span>
+        )}
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

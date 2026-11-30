@@ -1,9 +1,12 @@
 'use client';
 
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useState, useEffect } from 'react';
 import { INITIAL_USERS } from '../data/users';
 
 const AuthContext = createContext(null);
+
+const STORAGE_USERS_KEY = 'onohr_users_v1';
+const STORAGE_SESSION_KEY = 'onohr_current_user_v1';
 
 export const ROLE_ROUTES = {
   patient: '/patient/dashboard',
@@ -24,6 +27,53 @@ export const ROLE_LABELS = {
 export function AuthProvider({ children }) {
   const [users, setUsers] = useState(INITIAL_USERS);
   const [currentUser, setCurrentUser] = useState(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Client-side only hydration from localStorage
+  useEffect(() => {
+    try {
+      const savedUsers = window.localStorage.getItem(STORAGE_USERS_KEY);
+      if (savedUsers) {
+        const parsedUsers = JSON.parse(savedUsers);
+        if (Array.isArray(parsedUsers) && parsedUsers.length > 0) {
+          setUsers(parsedUsers);
+        }
+      }
+      const savedSession = window.localStorage.getItem(STORAGE_SESSION_KEY);
+      if (savedSession) {
+        const parsedUser = JSON.parse(savedSession);
+        if (parsedUser && parsedUser.id) {
+          setCurrentUser(parsedUser);
+        }
+      }
+    } catch {
+      // Ignore storage errors and fall back to initial state
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(users));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [users, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (currentUser) {
+        window.localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(currentUser));
+      } else {
+        window.localStorage.removeItem(STORAGE_SESSION_KEY);
+      }
+    } catch {
+      // Ignore quota errors
+    }
+  }, [currentUser, hydrated]);
 
   const loginWithCredentials = (email, password) => {
     const normalizedEmail = email.trim().toLowerCase();
@@ -108,7 +158,7 @@ export function AuthProvider({ children }) {
     const prefix = prefixMap[newUser.role] || 'USR';
     const created = {
       id: `USR-${nextNum}`,
-      entityId: `${prefix}-${nextNum}`,
+      entityId: newUser.entityId || `${prefix}-${nextNum}`,
       name: newUser.name.trim(),
       email: newUser.email.trim().toLowerCase(),
       password: newUser.password || 'demo123',
@@ -160,11 +210,21 @@ export function AuthProvider({ children }) {
     return { success: true };
   };
 
+  const resetAuthStorage = () => {
+    setUsers(INITIAL_USERS);
+    try {
+      window.localStorage.removeItem(STORAGE_USERS_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   return (
     <AuthContext.Provider
       value={{
         users,
         currentUser,
+        hydrated,
         isAuthenticated: Boolean(currentUser),
         loginWithCredentials,
         loginWithAbhaId,
@@ -173,6 +233,7 @@ export function AuthProvider({ children }) {
         updateUser,
         deleteUser,
         toggleUserStatus,
+        resetAuthStorage,
       }}
     >
       {children}

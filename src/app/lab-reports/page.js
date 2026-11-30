@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { FlaskConical, CheckCircle2, Clock } from 'lucide-react';
+import { FlaskConical, CheckCircle2, Clock, Printer, Paperclip } from 'lucide-react';
 import ProtectedRoute from '../../components/ProtectedRoute';
 import DashboardLayout from '../../components/DashboardLayout';
 import SearchBar from '../../components/SearchBar';
@@ -16,10 +16,21 @@ function LabReportsContent() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
 
+  const activePatientId = useMemo(() => {
+    if (!currentUser || currentUser.role !== 'patient') return currentUser?.entityId;
+    const matched = patients.find(
+      (p) =>
+        p.id === currentUser.entityId ||
+        (currentUser.abhaId && p.abhaId === currentUser.abhaId) ||
+        (currentUser.email && p.email?.toLowerCase() === currentUser.email.toLowerCase())
+    );
+    return matched?.id || currentUser.entityId;
+  }, [currentUser, patients]);
+
   const visibleReports = useMemo(() => {
     if (!currentUser) return [];
     if (currentUser.role === 'patient') {
-      return labReports.filter((r) => r.patientId === currentUser.entityId);
+      return labReports.filter((r) => r.patientId === activePatientId);
     }
     if (currentUser.role === 'admin') {
       return labReports;
@@ -49,6 +60,15 @@ function LabReportsContent() {
     <DashboardLayout
       title="Laboratory Diagnostics & Reports"
       subtitle="Structured diagnostic panels, reference ranges, and live status tracking"
+      actions={
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="btn btn-outline btn-sm"
+        >
+          <Printer size={15} /> Print / PDF
+        </button>
+      }
     >
       <div className="card">
         <div className="section-card-header">
@@ -81,7 +101,7 @@ function LabReportsContent() {
                   <div className="record-card" key={rep.id}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                       <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
                           <span style={{ fontFamily: 'Courier New, monospace', fontWeight: 700, color: 'var(--primary)' }}>
                             {rep.id}
                           </span>
@@ -98,6 +118,11 @@ function LabReportsContent() {
                             {rep.status === 'Completed' ? <CheckCircle2 size={12} /> : <Clock size={12} />}
                             {rep.status}
                           </span>
+                          {rep.attachmentName && (
+                            <span className="badge badge-neutral">
+                              <Paperclip size={11} /> {rep.attachmentName}
+                            </span>
+                          )}
                         </div>
                         <h3 style={{ fontSize: '1.08rem' }}>{rep.testName}</h3>
                         <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 3 }}>

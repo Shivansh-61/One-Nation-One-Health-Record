@@ -23,16 +23,27 @@ import { useHealth } from '../context/HealthContext';
 
 export default function Sidebar({ isOpen, onClose }) {
   const { currentUser, logout } = useAuth();
-  const { consents } = useHealth();
+  const { patients, consents } = useHealth();
   const pathname = usePathname();
   const router = useRouter();
 
   if (!currentUser) return null;
 
+  const matchedPatient =
+    currentUser.role === 'patient'
+      ? patients.find(
+          (p) =>
+            p.id === currentUser.entityId ||
+            (currentUser.abhaId && p.abhaId === currentUser.abhaId) ||
+            (currentUser.email && p.email?.toLowerCase() === currentUser.email.toLowerCase())
+        )
+      : null;
+  const activePatientId = matchedPatient?.id || currentUser.entityId;
+
   const pendingConsentCount =
     currentUser.role === 'patient'
       ? consents.filter(
-          (c) => c.patientId === currentUser.entityId && c.status === 'Pending'
+          (c) => c.patientId === activePatientId && c.status === 'Pending'
         ).length
       : 0;
 

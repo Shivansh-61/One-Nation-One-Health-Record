@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { Pill } from 'lucide-react';
+import { Pill, Printer } from 'lucide-react';
 import ProtectedRoute from '../../components/ProtectedRoute';
 import DashboardLayout from '../../components/DashboardLayout';
 import SearchBar from '../../components/SearchBar';
@@ -22,10 +22,21 @@ function PrescriptionsContent() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
 
+  const activePatientId = useMemo(() => {
+    if (!currentUser || currentUser.role !== 'patient') return currentUser?.entityId;
+    const matched = patients.find(
+      (p) =>
+        p.id === currentUser.entityId ||
+        (currentUser.abhaId && p.abhaId === currentUser.abhaId) ||
+        (currentUser.email && p.email?.toLowerCase() === currentUser.email.toLowerCase())
+    );
+    return matched?.id || currentUser.entityId;
+  }, [currentUser, patients]);
+
   const visiblePrescriptions = useMemo(() => {
     if (!currentUser) return [];
     if (currentUser.role === 'patient') {
-      return prescriptions.filter((rx) => rx.patientId === currentUser.entityId);
+      return prescriptions.filter((rx) => rx.patientId === activePatientId);
     }
     if (currentUser.role === 'admin') {
       return prescriptions;
@@ -58,6 +69,15 @@ function PrescriptionsContent() {
         currentUser?.role === 'pharmacy'
           ? 'Dispense authorized e-prescriptions and mark fulfillment status'
           : 'Consent-verified digital prescriptions and dispensing status'
+      }
+      actions={
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="btn btn-outline btn-sm"
+        >
+          <Printer size={15} /> Print All / PDF
+        </button>
       }
     >
       <div className="card">
@@ -93,6 +113,7 @@ function PrescriptionsContent() {
                     prescription={rx}
                     patientName={currentUser?.role !== 'patient' ? pt?.name : null}
                     canDispense={currentUser?.role === 'pharmacy'}
+                    canPrint
                     onToggleMedicine={(id, idx) =>
                       toggleMedicineDispensed(id, idx, currentUser?.name)
                     }

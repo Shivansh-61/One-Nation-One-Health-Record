@@ -36,16 +36,27 @@ function ConsentManagementContent() {
   const isAdmin = currentUser?.role === 'admin';
   const isProvider = ['doctor', 'pharmacy', 'laboratory'].includes(currentUser?.role);
 
+  const activePatientId = useMemo(() => {
+    if (!currentUser || currentUser.role !== 'patient') return currentUser?.entityId;
+    const matched = patients.find(
+      (p) =>
+        p.id === currentUser.entityId ||
+        (currentUser.abhaId && p.abhaId === currentUser.abhaId) ||
+        (currentUser.email && p.email?.toLowerCase() === currentUser.email.toLowerCase())
+    );
+    return matched?.id || currentUser.entityId;
+  }, [currentUser, patients]);
+
   const scopedConsents = useMemo(() => {
     if (!currentUser) return [];
     if (isPatient) {
-      return consents.filter((c) => c.patientId === currentUser.entityId);
+      return consents.filter((c) => c.patientId === activePatientId);
     }
     if (isAdmin) {
       return consents;
     }
     return consents.filter((c) => c.requesterId === currentUser.entityId);
-  }, [currentUser, consents, isPatient, isAdmin]);
+  }, [currentUser, consents, isPatient, isAdmin, activePatientId]);
 
   const pendingRequests = useMemo(
     () => scopedConsents.filter((c) => c.status === 'Pending'),

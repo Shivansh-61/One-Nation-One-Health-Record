@@ -782,3 +782,38 @@ textarea {
     height: 64px;
   }
 }
+
+
+/* Print & PDF Export Support */
+@media print {
+  .dashboard-sidebar,
+  .sidebar-overlay,
+  .dashboard-topbar,
+  .academic-disclaimer-bar,
+  .top-navbar,
+  .site-footer,
+  .no-print,
+  button,
+  .btn {
+    display: none !important;
+  }
+
+  .dashboard-shell {
+    display: block !important;
+  }
+
+  .dashboard-main {
+    margin-left: 0 !important;
+    width: 100% !important;
+  }
+
+  .dashboard-content {
+    padding: 0 !important;
+  }
+
+  .card {
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+    break-inside: avoid;
+  }
+}

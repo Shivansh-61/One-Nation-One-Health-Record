@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useState, useEffect } from 'react';
 import { INITIAL_PATIENTS } from '../data/patients';
 import { INITIAL_DOCTORS, INITIAL_FACILITIES } from '../data/doctors';
 import { INITIAL_RECORDS } from '../data/records';
@@ -14,6 +14,8 @@ import {
 } from '../data/consents';
 
 const HealthContext = createContext(null);
+
+const STORAGE_HEALTH_KEY = 'onohr_health_state_v1';
 
 const nowTimestamp = () => {
   const d = new Date();
@@ -31,10 +33,64 @@ export function HealthProvider({ children }) {
   const [consents, setConsents] = useState(INITIAL_CONSENTS);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [activityLogs, setActivityLogs] = useState(INITIAL_ACTIVITY_LOGS);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Client-side only localStorage hydration (avoids Next.js hydration mismatch)
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_HEALTH_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.patients)) setPatients(parsed.patients);
+        if (Array.isArray(parsed.records)) setRecords(parsed.records);
+        if (Array.isArray(parsed.prescriptions)) setPrescriptions(parsed.prescriptions);
+        if (Array.isArray(parsed.labReports)) setLabReports(parsed.labReports);
+        if (Array.isArray(parsed.appointments)) setAppointments(parsed.appointments);
+        if (Array.isArray(parsed.consents)) setConsents(parsed.consents);
+        if (Array.isArray(parsed.notifications)) setNotifications(parsed.notifications);
+        if (Array.isArray(parsed.activityLogs)) setActivityLogs(parsed.activityLogs);
+      }
+    } catch {
+      // Fall back to initial datasets
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(
+        STORAGE_HEALTH_KEY,
+        JSON.stringify({
+          patients,
+          records,
+          prescriptions,
+          labReports,
+          appointments,
+          consents,
+          notifications,
+          activityLogs,
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    patients,
+    records,
+    prescriptions,
+    labReports,
+    appointments,
+    consents,
+    notifications,
+    activityLogs,
+    hydrated,
+  ]);
 
   const pushNotification = ({ targetRole, targetEntityId, title, message, type = 'info' }) => {
     const newNotif = {
-      id: `NTF-${Date.now()}-${Math.floor(Math.random() * 100)}`,
+      id: `NTF-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       targetRole,
       targetEntityId,
       title,
@@ -48,7 +104,7 @@ export function HealthProvider({ children }) {
 
   const addActivityLog = (actor, role, action, details) => {
     const newLog = {
-      id: `LOG-${String(activityLogs.length + 1).padStart(3, '0')}-${Math.floor(Math.random() * 90 + 10)}`,
+      id: `LOG-${Date.now().toString().slice(-5)}-${Math.floor(Math.random() * 90 + 10)}`,
       timestamp: `${nowTimestamp()}:00`,
       actor,
       role,
@@ -58,7 +114,6 @@ export function HealthProvider({ children }) {
     setActivityLogs((prev) => [newLog, ...prev]);
   };
 
-  // Consent checks
   const hasConsent = (patientId, requesterId, requiredScope = null) => {
     return consents.some((c) => {
       if (c.patientId !== patientId || c.requesterId !== requesterId) return false;
@@ -69,9 +124,11 @@ export function HealthProvider({ children }) {
   };
 
   const getConsentForPair = (patientId, requesterId) => {
-    return consents.find(
-      (c) => c.patientId === patientId && c.requesterId === requesterId
-    ) || null;
+    return (
+      consents.find(
+        (c) => c.patientId === patientId && c.requesterId === requesterId
+      ) || null
+    );
   };
 
   const requestConsent = ({
@@ -193,12 +250,77 @@ export function HealthProvider({ children }) {
     );
   };
 
+  const registerPatient = (patientData) => {
+    const normalizedAbha = patientData.abhaId.trim();
+    const exists = patients.some(
+      (p) =>
+        (patientData.id && p.id === patientData.id) ||
+        p.abhaId.toLowerCase() === normalizedAbha.toLowerCase()
+    );
+    if (exists) {
+      return { success: false, error: 'A patient with this simulated ABHA ID already exists.' };
+    }
+
+    const nextNum = 100 + patients.length + 1;
+    const newPatient = {
+      id: patientData.id || `PAT-${nextNum}`,
+      abhaId: normalizedAbha,
+      abhaAddress:
+        patientData.abhaAddress?.trim() ||
+        `${patientData.name.trim().toLowerCase().replace(/\s+/g, '.')}@abdm.sim`,
+      name: patientData.name.trim(),
+      age: Number(patientData.age),
+      gender: patientData.gender || 'Male',
+      bloodGroup: patientData.bloodGroup || 'O+',
+      phone: patientData.phone.trim(),
+      email:
+        patientData.email?.trim() ||
+        `${patientData.name.trim().toLowerCase().replace(/\s+/g, '.')}@demo.com`,
+      city: patientData.city?.trim() || 'Pune',
+      state: patientData.state?.trim() || 'Maharashtra',
+      emergencyContact: patientData.emergencyContact?.trim() || patientData.phone.trim(),
+      allergies: Array.isArray(patientData.allergies)
+        ? patientData.allergies
+        : (patientData.allergies || 'None Known')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+      chronicConditions: Array.isArray(patientData.chronicConditions)
+        ? patientData.chronicConditions
+        : (patientData.chronicConditions || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+      vitals: patientData.vitals || {
+        bloodPressure: '120/80 mmHg',
+        heartRate: '74 bpm',
+        spo2: '98%',
+        fastingGlucose: '95 mg/dL',
+      },
+    };
+
+    setPatients((prev) => [newPatient, ...prev]);
+    addActivityLog(
+      'Administrator',
+      'admin',
+      'PATIENT_REGISTERED',
+      `Registered patient ${newPatient.name} (${newPatient.id} / ${newPatient.abhaId})`
+    );
+    return { success: true, patient: newPatient };
+  };
+
   const addMedicalRecord = (recordData) => {
+    const uniqueNum = 1000 + records.length + 1 + Math.floor(Math.random() * 90);
     const newRecord = {
-      id: `REC-${1000 + records.length + 1}`,
+      id: `REC-${uniqueNum}`,
       date: recordData.date || new Date().toISOString().split('T')[0],
       status: recordData.status || 'Verified',
-      vitals: recordData.vitals || { bp: '120/80 mmHg', pulse: '74 bpm', temp: '98.4°F', spo2: '98%' },
+      vitals: recordData.vitals || {
+        bp: '120/80 mmHg',
+        pulse: '74 bpm',
+        temp: '98.4°F',
+        spo2: '98%',
+      },
       ...recordData,
     };
 
@@ -207,8 +329,8 @@ export function HealthProvider({ children }) {
     pushNotification({
       targetRole: 'patient',
       targetEntityId: newRecord.patientId,
-      title: 'New Consultation Record Added',
-      message: `${newRecord.doctorName} added "${newRecord.title}" to your ABHA health locker.`,
+      title: 'New Medical Record Added',
+      message: `${newRecord.doctorName} added "${newRecord.title}" (${newRecord.id}) to your ABHA health locker.`,
       type: 'success',
     });
 
@@ -220,6 +342,83 @@ export function HealthProvider({ children }) {
     );
 
     return newRecord;
+  };
+
+  const updateMedicalRecord = (recordId, updates, actorName = 'Doctor') => {
+    const target = records.find((r) => r.id === recordId);
+    if (!target) return null;
+
+    const updated = { ...target, ...updates };
+    setRecords((prev) => prev.map((r) => (r.id === recordId ? updated : r)));
+
+    pushNotification({
+      targetRole: 'patient',
+      targetEntityId: target.patientId,
+      title: 'Medical Record Updated',
+      message: `${actorName} updated record "${updated.title}" (${recordId}).`,
+      type: 'info',
+    });
+
+    addActivityLog(
+      actorName,
+      'doctor',
+      'RECORD_UPDATED',
+      `Updated medical record ${recordId} (${updated.title})`
+    );
+    return updated;
+  };
+
+  const deleteMedicalRecord = (recordId, actorName = 'Doctor') => {
+    const target = records.find((r) => r.id === recordId);
+    if (!target) return false;
+
+    setRecords((prev) => prev.filter((r) => r.id !== recordId));
+    addActivityLog(
+      actorName,
+      'doctor',
+      'RECORD_DELETED',
+      `Deleted medical record ${recordId} (${target.title}) for ${target.patientId}`
+    );
+    return true;
+  };
+
+  const createPrescription = (rxData) => {
+    const defaultExpiry = new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
+    const newRx = {
+      id: `RX-${2000 + prescriptions.length + 1 + Math.floor(Math.random() * 50)}`,
+      date: new Date().toISOString().split('T')[0],
+      expiryDate: rxData.expiryDate || defaultExpiry,
+      status: 'Pending',
+      dispensedAt: null,
+      pharmacyId: rxData.pharmacyId || 'PHM-301',
+      ...rxData,
+    };
+
+    setPrescriptions((prev) => [newRx, ...prev]);
+
+    pushNotification({
+      targetRole: 'patient',
+      targetEntityId: newRx.patientId,
+      title: 'New Digital Prescription Issued',
+      message: `${newRx.doctorName} issued prescription ${newRx.id} for ${newRx.diagnosis}.`,
+      type: 'info',
+    });
+    pushNotification({
+      targetRole: 'pharmacy',
+      targetEntityId: newRx.pharmacyId,
+      title: 'New E-Prescription Queued',
+      message: `Prescription ${newRx.id} issued for patient ${newRx.patientId}.`,
+      type: 'info',
+    });
+
+    addActivityLog(
+      `${newRx.doctorName} (${newRx.doctorId})`,
+      'doctor',
+      'PRESCRIPTION_CREATED',
+      `Issued ${newRx.id} with ${newRx.medicines.length} medicine(s) for ${newRx.patientId}`
+    );
+
+    return newRx;
   };
 
   const createCompletePatientRecord = ({
@@ -262,7 +461,6 @@ export function HealthProvider({ children }) {
       };
       setPatients((prev) => [targetPatient, ...prev]);
 
-      // Grant doctor consent for newly registered patient record created by this doctor
       const today = new Date().toISOString().split('T')[0];
       const nextYear = new Date(Date.now() + 180 * 86400000).toISOString().split('T')[0];
       setConsents((prev) => [
@@ -283,7 +481,6 @@ export function HealthProvider({ children }) {
         ...prev,
       ]);
     } else {
-      // Ensure doctor has consent if they don't already have it
       const existingConsent = consents.find(
         (c) =>
           c.patientId === targetPatient.id &&
@@ -313,34 +510,50 @@ export function HealthProvider({ children }) {
       }
     }
 
+    const medListRaw = Array.isArray(prescriptionInfo?.medicines)
+      ? prescriptionInfo.medicines.filter((m) => m.name && m.name.trim())
+      : prescriptionInfo?.medicineName?.trim()
+      ? [
+          {
+            name: prescriptionInfo.medicineName.trim(),
+            dosage: prescriptionInfo.dosage?.trim() || '1 tablet',
+            frequency: prescriptionInfo.frequency?.trim() || 'Once daily',
+            duration: prescriptionInfo.duration?.trim() || '7 days',
+            instructions:
+              prescriptionInfo.instructions?.trim() || 'Take as directed by physician',
+          },
+        ]
+      : [];
+
     let createdRxId = null;
-    if (prescriptionInfo.medicineName && prescriptionInfo.medicineName.trim()) {
+    if (medListRaw.length > 0) {
       const rx = createPrescription({
         patientId: targetPatient.id,
         doctorId: doctor.id,
         doctorName: medicalInfo.doctorName.trim() || doctor.name,
         diagnosis: medicalInfo.diagnosis.trim(),
+        expiryDate: prescriptionInfo.expiryDate || null,
         notes:
-          prescriptionInfo.instructions.trim() ||
+          prescriptionInfo.instructions?.trim() ||
           'Issued alongside new patient medical record.',
-        medicines: [
-          {
-            name: prescriptionInfo.medicineName.trim(),
-            dosage: prescriptionInfo.dosage.trim() || '1 tablet',
-            frequency: prescriptionInfo.frequency.trim() || 'Once daily',
-            duration: prescriptionInfo.duration.trim() || '7 days',
-            instructions:
-              prescriptionInfo.instructions.trim() || 'Take as directed by physician',
-            dispensed: false,
-          },
-        ],
+        medicines: medListRaw.map((m) => ({
+          name: m.name.trim(),
+          dosage: m.dosage?.trim() || '1 tablet',
+          frequency: m.frequency?.trim() || 'Once daily',
+          duration: m.duration?.trim() || '7 days',
+          instructions: m.instructions?.trim() || 'Take as directed',
+          dispensed: false,
+        })),
       });
       createdRxId = rx.id;
     }
 
-    const prescriptionSummary = prescriptionInfo.medicineName?.trim()
-      ? `${prescriptionInfo.medicineName.trim()} (${prescriptionInfo.dosage.trim()}, ${prescriptionInfo.frequency.trim()} for ${prescriptionInfo.duration.trim()})`
-      : 'No medication prescribed';
+    const prescriptionSummary =
+      medListRaw.length > 0
+        ? medListRaw
+            .map((m) => `${m.name.trim()} (${m.dosage?.trim() || ''}, ${m.frequency?.trim() || ''} for ${m.duration?.trim() || ''})`)
+            .join('; ')
+        : 'No medication prescribed';
 
     const newRecord = addMedicalRecord({
       patientId: targetPatient.id,
@@ -354,6 +567,7 @@ export function HealthProvider({ children }) {
       status: recordInfo.recordStatus,
       followUpDate: recordInfo.followUpDate || null,
       symptoms: medicalInfo.symptoms.trim(),
+      observations: medicalInfo.observations?.trim() || '',
       medicalHistory: medicalInfo.medicalHistory.trim(),
       diagnosis: medicalInfo.diagnosis.trim(),
       prescriptionSummary,
@@ -362,43 +576,6 @@ export function HealthProvider({ children }) {
     });
 
     return { record: newRecord, patient: targetPatient, prescriptionId: createdRxId };
-  };
-
-  const createPrescription = (rxData) => {
-    const newRx = {
-      id: `RX-${2000 + prescriptions.length + 1}`,
-      date: new Date().toISOString().split('T')[0],
-      status: 'Pending',
-      dispensedAt: null,
-      pharmacyId: rxData.pharmacyId || 'PHM-301',
-      ...rxData,
-    };
-
-    setPrescriptions((prev) => [newRx, ...prev]);
-
-    pushNotification({
-      targetRole: 'patient',
-      targetEntityId: newRx.patientId,
-      title: 'New Digital Prescription Issued',
-      message: `${newRx.doctorName} issued prescription ${newRx.id} for ${newRx.diagnosis}.`,
-      type: 'info',
-    });
-    pushNotification({
-      targetRole: 'pharmacy',
-      targetEntityId: newRx.pharmacyId,
-      title: 'New E-Prescription Queued',
-      message: `Prescription ${newRx.id} issued for patient ${newRx.patientId}.`,
-      type: 'info',
-    });
-
-    addActivityLog(
-      `${newRx.doctorName} (${newRx.doctorId})`,
-      'doctor',
-      'PRESCRIPTION_CREATED',
-      `Issued ${newRx.id} with ${newRx.medicines.length} medicine(s) for ${newRx.patientId}`
-    );
-
-    return newRx;
   };
 
   const toggleMedicineDispensed = (rxId, medIndex, actorName = 'Pharmacy Staff') => {
@@ -512,12 +689,13 @@ export function HealthProvider({ children }) {
   const addLabReportEntry = (reportData, actorName = 'Lab Technician') => {
     const today = new Date().toISOString().split('T')[0];
     const newReport = {
-      id: `LBR-${3000 + labReports.length + 1}`,
+      id: `LBR-${3000 + labReports.length + 1 + Math.floor(Math.random() * 50)}`,
       requestedDate: today,
       completedDate: reportData.status === 'Completed' ? today : null,
       status: reportData.status || 'Completed',
       priority: reportData.priority || 'Routine',
       results: reportData.results || [],
+      attachmentName: reportData.attachmentName || null,
       ...reportData,
     };
 
@@ -526,16 +704,19 @@ export function HealthProvider({ children }) {
     pushNotification({
       targetRole: 'patient',
       targetEntityId: newReport.patientId,
-      title: 'New Laboratory Report Uploaded',
-      message: `${newReport.labName} uploaded ${newReport.testName} (${newReport.id}).`,
-      type: 'success',
+      title:
+        newReport.status === 'Completed'
+          ? 'New Laboratory Report Uploaded'
+          : 'New Lab Test Request Logged',
+      message: `${newReport.labName} logged ${newReport.testName} (${newReport.id}).`,
+      type: newReport.status === 'Completed' ? 'success' : 'info',
     });
 
     addActivityLog(
       actorName,
       'laboratory',
-      'LAB_REPORT_UPLOADED',
-      `Uploaded simulated report ${newReport.id} (${newReport.testName}) for ${newReport.patientId}`
+      newReport.status === 'Completed' ? 'LAB_REPORT_UPLOADED' : 'LAB_TEST_REQUESTED',
+      `Created ${newReport.id} (${newReport.testName}) for ${newReport.patientId}`
     );
 
     return newReport;
@@ -543,7 +724,7 @@ export function HealthProvider({ children }) {
 
   const bookAppointment = (aptData) => {
     const newApt = {
-      id: `APT-${4000 + appointments.length + 1}`,
+      id: `APT-${4000 + appointments.length + 1 + Math.floor(Math.random() * 50)}`,
       status: 'Upcoming',
       ...aptData,
     };
@@ -567,21 +748,49 @@ export function HealthProvider({ children }) {
     return newApt;
   };
 
-  const updateAppointmentStatus = (aptId, status) => {
+  const updateAppointmentStatus = (aptId, status, actorRole = 'doctor') => {
+    const target = appointments.find((a) => a.id === aptId);
+    if (!target) return;
+
     setAppointments((prev) =>
       prev.map((a) => (a.id === aptId ? { ...a, status } : a))
     );
+
+    if (actorRole === 'patient') {
+      pushNotification({
+        targetRole: 'doctor',
+        targetEntityId: target.doctorId,
+        title: `Appointment ${status}`,
+        message: `Patient ${target.patientId} marked appointment ${aptId} (${target.date}) as ${status}.`,
+        type: 'warning',
+      });
+    } else {
+      pushNotification({
+        targetRole: 'patient',
+        targetEntityId: target.patientId,
+        title: `Appointment ${status}`,
+        message: `${target.doctorName} updated your appointment ${aptId} (${target.date}) to ${status}.`,
+        type: status === 'Rejected' || status === 'Cancelled' ? 'warning' : 'success',
+      });
+    }
+
+    addActivityLog(
+      actorRole === 'patient' ? `Patient (${target.patientId})` : target.doctorName,
+      actorRole,
+      'APPOINTMENT_UPDATED',
+      `Updated appointment ${aptId} status to ${status}`
+    );
   };
 
-  const updatePatientProfile = (patientId, updates) => {
+  const updatePatientProfile = (patientId, updates, actorRole = 'patient') => {
     setPatients((prev) =>
       prev.map((p) => (p.id === patientId ? { ...p, ...updates } : p))
     );
     addActivityLog(
-      `Patient (${patientId})`,
-      'patient',
+      actorRole === 'admin' ? 'Administrator' : `Patient (${patientId})`,
+      actorRole,
       'PROFILE_UPDATED',
-      `Updated personal contact/health profile details`
+      `Updated profile details for ${patientId}`
     );
   };
 
@@ -601,6 +810,22 @@ export function HealthProvider({ children }) {
     );
   };
 
+  const resetDemoData = () => {
+    setPatients(INITIAL_PATIENTS);
+    setRecords(INITIAL_RECORDS);
+    setPrescriptions(INITIAL_PRESCRIPTIONS);
+    setLabReports(INITIAL_LAB_REPORTS);
+    setAppointments(INITIAL_APPOINTMENTS);
+    setConsents(INITIAL_CONSENTS);
+    setNotifications(INITIAL_NOTIFICATIONS);
+    setActivityLogs(INITIAL_ACTIVITY_LOGS);
+    try {
+      window.localStorage.removeItem(STORAGE_HEALTH_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   return (
     <HealthContext.Provider
       value={{
@@ -614,12 +839,16 @@ export function HealthProvider({ children }) {
         consents,
         notifications,
         activityLogs,
+        hydrated,
         hasConsent,
         getConsentForPair,
         requestConsent,
         respondToConsent,
         revokeConsent,
+        registerPatient,
         addMedicalRecord,
+        updateMedicalRecord,
+        deleteMedicalRecord,
         createCompletePatientRecord,
         createPrescription,
         toggleMedicineDispensed,
@@ -632,6 +861,7 @@ export function HealthProvider({ children }) {
         markNotificationRead,
         markAllNotificationsRead,
         addActivityLog,
+        resetDemoData,
       }}
     >
       {children}

@@ -8,6 +8,8 @@ import {
   Upload,
   ShieldAlert,
   Lock,
+  Plus,
+  Paperclip,
   X,
 } from 'lucide-react';
 import ProtectedRoute from '../../../components/ProtectedRoute';
@@ -37,6 +39,7 @@ function LaboratoryDashboardContent() {
   const [consentPatient, setConsentPatient] = useState(null);
   const [activeReport, setActiveReport] = useState(null);
   const [showUploadModal, setShowUploadModal] = useState(false);
+  const [showRequestModal, setShowRequestModal] = useState(false);
   const [banner, setBanner] = useState('');
 
   // Result entry modal state
@@ -46,6 +49,7 @@ function LaboratoryDashboardContent() {
   const [paramRef, setParamRef] = useState('< 200');
   const [paramFlag, setParamFlag] = useState('Normal');
   const [resultSummary, setResultSummary] = useState('');
+  const [resultAttachment, setResultAttachment] = useState('');
   const [nextStatus, setNextStatus] = useState('Completed');
 
   // Upload simulated report modal state
@@ -53,6 +57,14 @@ function LaboratoryDashboardContent() {
   const [uploadTestName, setUploadTestName] = useState('');
   const [uploadCategory, setUploadCategory] = useState('Biochemistry');
   const [uploadSummary, setUploadSummary] = useState('');
+  const [uploadAttachment, setUploadAttachment] = useState('Lab_Report_Simulated.pdf');
+
+  // New test request modal state
+  const [reqPatientId, setReqPatientId] = useState('PAT-101');
+  const [reqTestName, setReqTestName] = useState('');
+  const [reqCategory, setReqCategory] = useState('Hematology');
+  const [reqPriority, setReqPriority] = useState('Routine');
+  const [reqDetails, setReqDetails] = useState('');
 
   const authorizedReports = useMemo(
     () =>
@@ -92,6 +104,7 @@ function LaboratoryDashboardContent() {
   const handleOpenResultModal = (report) => {
     setActiveReport(report);
     setResultSummary(report.summary || '');
+    setResultAttachment(report.attachmentName || `${report.id}_Verified_Report.pdf`);
     setNextStatus('Completed');
   };
 
@@ -115,6 +128,7 @@ function LaboratoryDashboardContent() {
       {
         status: nextStatus,
         summary: resultSummary.trim() || 'Diagnostic assay verified by laboratory pathologist.',
+        attachmentName: resultAttachment.trim() || null,
         results: newResults,
       },
       currentUser?.name
@@ -138,6 +152,7 @@ function LaboratoryDashboardContent() {
         category: uploadCategory,
         status: 'Completed',
         technician: 'Automated Lab Gateway (Sim)',
+        attachmentName: uploadAttachment.trim() || 'Simulated_Lab_Report.pdf',
         summary:
           uploadSummary.trim() ||
           'Simulated laboratory report uploaded and published to patient ABHA locker.',
@@ -160,6 +175,35 @@ function LaboratoryDashboardContent() {
     setShowUploadModal(false);
   };
 
+  const handleCreateTestRequest = (e) => {
+    e.preventDefault();
+    if (!reqTestName.trim()) return;
+
+    const created = addLabReportEntry(
+      {
+        patientId: reqPatientId,
+        doctorId: doctors[0]?.id || 'DOC-201',
+        labId,
+        labName: currentUser?.name || 'SRL Diagnostics & Pathology',
+        testName: reqTestName.trim(),
+        category: reqCategory,
+        priority: reqPriority,
+        status: 'Pending',
+        technician: 'Pending Sample Processing',
+        summary:
+          reqDetails.trim() ||
+          'Diagnostic test requisition queued for laboratory sample analysis.',
+        results: [],
+      },
+      currentUser?.name
+    );
+
+    setBanner(`Created lab test request ${created.id} (${created.testName}).`);
+    setReqTestName('');
+    setReqDetails('');
+    setShowRequestModal(false);
+  };
+
   const handleConsentSubmit = ({ patientId, purpose, scope }) => {
     const res = requestConsent({
       patientId,
@@ -179,16 +223,28 @@ function LaboratoryDashboardContent() {
       title={`Laboratory Workbench — ${currentUser?.name || 'SRL Diagnostics'}`}
       subtitle={`Facility ID: ${currentUser?.abhaId || 'HFR-LAB-8820-519'} • Authorized Diagnostic Reporting`}
       actions={
-        <button
-          type="button"
-          onClick={() => {
-            if (consentedPatients[0]) setUploadPatientId(consentedPatients[0].id);
-            setShowUploadModal(true);
-          }}
-          className="btn btn-primary btn-sm"
-        >
-          <Upload size={15} /> Upload Simulated Report
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => {
+              if (consentedPatients[0]) setReqPatientId(consentedPatients[0].id);
+              setShowRequestModal(true);
+            }}
+            className="btn btn-outline btn-sm"
+          >
+            <Plus size={15} /> New Test Request
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (consentedPatients[0]) setUploadPatientId(consentedPatients[0].id);
+              setShowUploadModal(true);
+            }}
+            className="btn btn-primary btn-sm"
+          >
+            <Upload size={15} /> Upload Simulated Report
+          </button>
+        </div>
       }
     >
       {banner && (
@@ -201,9 +257,15 @@ function LaboratoryDashboardContent() {
             color: '#065f46',
             fontSize: '0.88rem',
             fontWeight: 600,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
           }}
         >
-          {banner}
+          <span>{banner}</span>
+          <button type="button" onClick={() => setBanner('')} className="btn btn-ghost btn-sm">
+            <X size={15} />
+          </button>
         </div>
       )}
 
@@ -277,7 +339,20 @@ function LaboratoryDashboardContent() {
                   );
                 },
               },
-              { key: 'testName', header: 'Requested Test' },
+              {
+                key: 'testName',
+                header: 'Requested Test',
+                render: (row) => (
+                  <div>
+                    <div>{row.testName}</div>
+                    {row.attachmentName && (
+                      <div style={{ fontSize: '0.73rem', color: 'var(--primary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Paperclip size={11} /> {row.attachmentName}
+                      </div>
+                    )}
+                  </div>
+                ),
+              },
               { key: 'category', header: 'Category' },
               { key: 'requestedDate', header: 'Requested' },
               {
@@ -444,16 +519,28 @@ function LaboratoryDashboardContent() {
                     </select>
                   </div>
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Update Status</label>
-                  <select
-                    className="form-control"
-                    value={nextStatus}
-                    onChange={(e) => setNextStatus(e.target.value)}
-                  >
-                    <option>In Progress</option>
-                    <option>Completed</option>
-                  </select>
+                <div className="grid-2" style={{ gap: 10 }}>
+                  <div className="form-group">
+                    <label className="form-label">Update Status</label>
+                    <select
+                      className="form-control"
+                      value={nextStatus}
+                      onChange={(e) => setNextStatus(e.target.value)}
+                    >
+                      <option>In Progress</option>
+                      <option>Completed</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Simulated Attachment File</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={resultAttachment}
+                      onChange={(e) => setResultAttachment(e.target.value)}
+                      placeholder="e.g., Report_LBR3002.pdf"
+                    />
+                  </div>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Pathologist Summary</label>
@@ -475,6 +562,103 @@ function LaboratoryDashboardContent() {
                 </button>
                 <button type="submit" className="btn btn-success">
                   Publish Results
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* New Test Request Modal */}
+      {showRequestModal && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-panel">
+            <div className="modal-header">
+              <h3>Log New Lab Test Request</h3>
+              <button
+                type="button"
+                onClick={() => setShowRequestModal(false)}
+                className="btn btn-ghost btn-sm"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateTestRequest}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">Consented Patient</label>
+                  <select
+                    className="form-control"
+                    value={reqPatientId}
+                    onChange={(e) => setReqPatientId(e.target.value)}
+                  >
+                    {consentedPatients.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.abhaId})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Test Name *</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={reqTestName}
+                    onChange={(e) => setReqTestName(e.target.value)}
+                    placeholder="e.g., Serum Creatinine & eGFR"
+                    required
+                  />
+                </div>
+                <div className="grid-2" style={{ gap: 10 }}>
+                  <div className="form-group">
+                    <label className="form-label">Category</label>
+                    <select
+                      className="form-control"
+                      value={reqCategory}
+                      onChange={(e) => setReqCategory(e.target.value)}
+                    >
+                      <option>Hematology</option>
+                      <option>Biochemistry</option>
+                      <option>Endocrinology</option>
+                      <option>Cardiology Diagnostics</option>
+                      <option>Microbiology</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Priority</label>
+                    <select
+                      className="form-control"
+                      value={reqPriority}
+                      onChange={(e) => setReqPriority(e.target.value)}
+                    >
+                      <option>Routine</option>
+                      <option>Priority</option>
+                      <option>STAT / Urgent</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Sample / Clinical Details</label>
+                  <textarea
+                    rows={3}
+                    className="form-control"
+                    value={reqDetails}
+                    onChange={(e) => setReqDetails(e.target.value)}
+                    placeholder="Fasting requirements, sample tube type, or clinical notes..."
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  onClick={() => setShowRequestModal(false)}
+                  className="btn btn-outline"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Create Test Request
                 </button>
               </div>
             </form>
@@ -523,19 +707,31 @@ function LaboratoryDashboardContent() {
                     required
                   />
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Category</label>
-                  <select
-                    className="form-control"
-                    value={uploadCategory}
-                    onChange={(e) => setUploadCategory(e.target.value)}
-                  >
-                    <option>Biochemistry</option>
-                    <option>Hematology</option>
-                    <option>Endocrinology</option>
-                    <option>Cardiology Diagnostics</option>
-                    <option>Microbiology</option>
-                  </select>
+                <div className="grid-2" style={{ gap: 10 }}>
+                  <div className="form-group">
+                    <label className="form-label">Category</label>
+                    <select
+                      className="form-control"
+                      value={uploadCategory}
+                      onChange={(e) => setUploadCategory(e.target.value)}
+                    >
+                      <option>Biochemistry</option>
+                      <option>Hematology</option>
+                      <option>Endocrinology</option>
+                      <option>Cardiology Diagnostics</option>
+                      <option>Microbiology</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Simulated PDF Attachment</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={uploadAttachment}
+                      onChange={(e) => setUploadAttachment(e.target.value)}
+                      placeholder="e.g., LFT_Report.pdf"
+                    />
+                  </div>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Simulated Report Findings Summary</label>

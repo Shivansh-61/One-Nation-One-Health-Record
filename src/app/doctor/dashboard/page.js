@@ -14,6 +14,8 @@ import {
   Pill,
   CheckCircle2,
   X,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import ProtectedRoute from '../../../components/ProtectedRoute';
 import DashboardLayout from '../../../components/DashboardLayout';
@@ -59,14 +61,22 @@ function DoctorDashboardContent() {
   const [noteDiagnosis, setNoteDiagnosis] = useState('');
   const [noteDetails, setNoteDetails] = useState('');
 
-  // Prescription form modal
+  // Multi-medicine Prescription form modal
   const [showRxModal, setShowRxModal] = useState(false);
   const [rxDiagnosis, setRxDiagnosis] = useState('');
   const [rxNotes, setRxNotes] = useState('');
-  const [medName, setMedName] = useState('');
-  const [medDosage, setMedDosage] = useState('1 tablet');
-  const [medFreq, setMedFreq] = useState('Twice daily after meals');
-  const [medDuration, setMedDuration] = useState('7 days');
+  const [rxExpiryDate, setRxExpiryDate] = useState(
+    new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0]
+  );
+  const [rxMedicines, setRxMedicines] = useState([
+    {
+      name: '',
+      dosage: '1 tablet',
+      frequency: 'Twice daily after meals',
+      duration: '7 days',
+      instructions: 'Follow clinician instructions',
+    },
+  ]);
 
   const assignedPatients = useMemo(
     () => patients.filter((p) => doctor.assignedPatientIds.includes(p.id)),
@@ -94,7 +104,9 @@ function DoctorDashboardContent() {
     () => appointments.filter((a) => a.doctorId === doctor.id),
     [appointments, doctor.id]
   );
-  const pendingAppointments = myAppointments.filter((a) => a.status === 'Upcoming');
+  const pendingAppointments = myAppointments.filter(
+    (a) => a.status === 'Upcoming' || a.status === 'Confirmed'
+  );
 
   const selectedPatientRecords = useMemo(() => {
     if (!selectedPatient) return [];
@@ -146,30 +158,64 @@ function DoctorDashboardContent() {
     setShowNoteModal(false);
   };
 
+  const handleAddRxMedicineRow = () => {
+    setRxMedicines((prev) => [
+      ...prev,
+      {
+        name: '',
+        dosage: '1 tablet',
+        frequency: 'Once daily',
+        duration: '7 days',
+        instructions: 'Follow clinician instructions',
+      },
+    ]);
+  };
+
+  const handleUpdateRxMedicine = (idx, field, val) => {
+    setRxMedicines((prev) =>
+      prev.map((m, i) => (i === idx ? { ...m, [field]: val } : m))
+    );
+  };
+
+  const handleRemoveRxMedicine = (idx) => {
+    setRxMedicines((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   const handleCreateRx = (e) => {
     e.preventDefault();
-    if (!selectedPatient || !rxDiagnosis.trim() || !medName.trim()) return;
+    const validMeds = rxMedicines.filter((m) => m.name.trim());
+    if (!selectedPatient || !rxDiagnosis.trim() || validMeds.length === 0) return;
+
     createPrescription({
       patientId: selectedPatient.id,
       doctorId: doctor.id,
       doctorName: doctor.name,
       diagnosis: rxDiagnosis.trim(),
+      expiryDate: rxExpiryDate,
       notes: rxNotes.trim() || 'Issued digitally through ABHA Doctor Console.',
-      medicines: [
-        {
-          name: medName.trim(),
-          dosage: medDosage.trim(),
-          frequency: medFreq.trim(),
-          duration: medDuration.trim(),
-          instructions: 'Follow clinician instructions',
-          dispensed: false,
-        },
-      ],
+      medicines: validMeds.map((m) => ({
+        name: m.name.trim(),
+        dosage: m.dosage.trim() || '1 tablet',
+        frequency: m.frequency.trim() || 'Once daily',
+        duration: m.duration.trim() || '7 days',
+        instructions: m.instructions.trim() || 'Follow clinician instructions',
+        dispensed: false,
+      })),
     });
-    setStatusBanner(`Digital prescription issued for ${selectedPatient.name}.`);
+    setStatusBanner(
+      `Digital prescription with ${validMeds.length} medicine(s) issued for ${selectedPatient.name}.`
+    );
     setRxDiagnosis('');
     setRxNotes('');
-    setMedName('');
+    setRxMedicines([
+      {
+        name: '',
+        dosage: '1 tablet',
+        frequency: 'Twice daily after meals',
+        duration: '7 days',
+        instructions: 'Follow clinician instructions',
+      },
+    ]);
     setShowRxModal(false);
   };
 
@@ -380,7 +426,11 @@ function DoctorDashboardContent() {
                 render: (row) => (
                   <span
                     className={`badge ${
-                      row.status === 'Completed' ? 'badge-success' : 'badge-warning'
+                      row.status === 'Completed' || row.status === 'Confirmed'
+                        ? 'badge-success'
+                        : row.status === 'Rejected' || row.status === 'Cancelled'
+                        ? 'badge-danger'
+                        : 'badge-warning'
                     }`}
                   >
                     {row.status}
@@ -392,15 +442,44 @@ function DoctorDashboardContent() {
                 header: 'Action',
                 render: (row) =>
                   row.status === 'Upcoming' ? (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateAppointmentStatus(row.id, 'Confirmed', 'doctor');
+                          setStatusBanner(`Accepted appointment ${row.id}.`);
+                        }}
+                        className="btn btn-success btn-sm"
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateAppointmentStatus(row.id, 'Rejected', 'doctor');
+                          setStatusBanner(`Rejected appointment ${row.id}.`);
+                        }}
+                        className="btn btn-outline btn-sm"
+                        style={{ color: 'var(--danger)' }}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  ) : row.status === 'Confirmed' ? (
                     <button
                       type="button"
-                      onClick={() => updateAppointmentStatus(row.id, 'Completed')}
+                      onClick={() => {
+                        updateAppointmentStatus(row.id, 'Completed', 'doctor');
+                        setStatusBanner(`Marked appointment ${row.id} as Completed.`);
+                      }}
                       className="btn btn-soft btn-sm"
                     >
                       Mark Completed
                     </button>
                   ) : (
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>Done</span>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>
+                      {row.status}
+                    </span>
                   ),
               },
             ]}
@@ -495,10 +574,10 @@ function DoctorDashboardContent() {
         </div>
       )}
 
-      {/* Create Prescription Modal */}
+      {/* Create Multi-Medicine Prescription Modal */}
       {showRxModal && selectedPatient && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-panel">
+          <div className="modal-panel" style={{ maxWidth: 640 }}>
             <div className="modal-header">
               <h3>Issue E-Prescription — {selectedPatient.name}</h3>
               <button
@@ -511,57 +590,102 @@ function DoctorDashboardContent() {
             </div>
             <form onSubmit={handleCreateRx}>
               <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label">Indication / Diagnosis</label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={rxDiagnosis}
-                    onChange={(e) => setRxDiagnosis(e.target.value)}
-                    placeholder="e.g., Seasonal Allergic Rhinitis"
-                    required
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Medicine Name &amp; Strength</label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={medName}
-                    onChange={(e) => setMedName(e.target.value)}
-                    placeholder="e.g., Levocetirizine 5mg Tablet"
-                    required
-                  />
-                </div>
-                <div className="grid-3" style={{ gap: 10 }}>
+                <div className="grid-2" style={{ gap: 10 }}>
                   <div className="form-group">
-                    <label className="form-label">Dosage</label>
+                    <label className="form-label">Indication / Diagnosis *</label>
                     <input
                       type="text"
                       className="form-control"
-                      value={medDosage}
-                      onChange={(e) => setMedDosage(e.target.value)}
+                      value={rxDiagnosis}
+                      onChange={(e) => setRxDiagnosis(e.target.value)}
+                      placeholder="e.g., Seasonal Allergic Rhinitis"
+                      required
                     />
                   </div>
                   <div className="form-group">
-                    <label className="form-label">Frequency</label>
+                    <label className="form-label">Prescription Expiry Date</label>
                     <input
-                      type="text"
+                      type="date"
                       className="form-control"
-                      value={medFreq}
-                      onChange={(e) => setMedFreq(e.target.value)}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Duration</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      value={medDuration}
-                      onChange={(e) => setMedDuration(e.target.value)}
+                      value={rxExpiryDate}
+                      onChange={(e) => setRxExpiryDate(e.target.value)}
                     />
                   </div>
                 </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label className="form-label">Prescribed Medicines ({rxMedicines.length})</label>
+                  <button
+                    type="button"
+                    onClick={handleAddRxMedicineRow}
+                    className="btn btn-soft btn-sm"
+                  >
+                    <Plus size={14} /> Add Medicine
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {rxMedicines.map((med, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        border: '1px solid var(--border-light)',
+                        borderRadius: 10,
+                        padding: 12,
+                        background: 'var(--bg-page)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={med.name}
+                          onChange={(e) => handleUpdateRxMedicine(idx, 'name', e.target.value)}
+                          placeholder={`Medicine #${idx + 1} Name & Strength`}
+                          required
+                        />
+                        {rxMedicines.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRxMedicine(idx)}
+                            className="btn btn-outline btn-sm"
+                            style={{ color: 'var(--danger)' }}
+                            title="Remove medicine"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid-3" style={{ gap: 8 }}>
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={med.dosage}
+                          onChange={(e) => handleUpdateRxMedicine(idx, 'dosage', e.target.value)}
+                          placeholder="Dosage"
+                        />
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={med.frequency}
+                          onChange={(e) => handleUpdateRxMedicine(idx, 'frequency', e.target.value)}
+                          placeholder="Frequency"
+                        />
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={med.duration}
+                          onChange={(e) => handleUpdateRxMedicine(idx, 'duration', e.target.value)}
+                          placeholder="Duration"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
                 <div className="form-group">
                   <label className="form-label">Pharmacist / Patient Instructions</label>
                   <textarea

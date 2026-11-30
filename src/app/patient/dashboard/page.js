@@ -20,6 +20,8 @@ import ProtectedRoute from '../../../components/ProtectedRoute';
 import DashboardLayout from '../../../components/DashboardLayout';
 import StatCard from '../../../components/StatCard';
 import MedicalRecordCard from '../../../components/MedicalRecordCard';
+import ConfirmModal from '../../../components/ConfirmModal';
+import AbhaQrCode from '../../../components/AbhaQrCode';
 import { useAuth } from '../../../context/AuthContext';
 import { useHealth } from '../../../context/HealthContext';
 
@@ -34,6 +36,7 @@ function PatientDashboardContent() {
     appointments,
     consents,
     bookAppointment,
+    updateAppointmentStatus,
   } = useHealth();
   const router = useRouter();
 
@@ -44,11 +47,39 @@ function PatientDashboardContent() {
   const [aptType, setAptType] = useState('In-Person Consultation');
   const [aptReason, setAptReason] = useState('');
   const [bookingMsg, setBookingMsg] = useState('');
+  const [cancelTargetApt, setCancelTargetApt] = useState(null);
 
-  const patient = useMemo(
-    () => patients.find((p) => p.id === currentUser?.entityId) || patients[0],
-    [patients, currentUser]
-  );
+  const patient = useMemo(() => {
+    const matched = patients.find(
+      (p) =>
+        p.id === currentUser?.entityId ||
+        (currentUser?.abhaId && p.abhaId === currentUser.abhaId) ||
+        (currentUser?.email && p.email?.toLowerCase() === currentUser.email.toLowerCase())
+    );
+    if (matched) return matched;
+    if (currentUser) {
+      return {
+        id: currentUser.entityId,
+        abhaId: currentUser.abhaId,
+        abhaAddress: currentUser.abhaAddress,
+        name: currentUser.name,
+        age: 25,
+        gender: 'Other',
+        bloodGroup: 'O+',
+        city: 'India',
+        state: 'ABHA Network',
+        allergies: ['None Known'],
+        chronicConditions: [],
+        vitals: {
+          bloodPressure: '120/80 mmHg',
+          heartRate: '74 bpm',
+          spo2: '98%',
+          fastingGlucose: '95 mg/dL',
+        },
+      };
+    }
+    return patients[0];
+  }, [patients, currentUser]);
 
   const myRecords = useMemo(
     () => records.filter((r) => r.patientId === patient.id),
@@ -72,7 +103,9 @@ function PatientDashboardContent() {
   );
 
   const activeRxCount = myPrescriptions.filter((rx) => rx.status !== 'Fulfilled').length;
-  const upcomingApts = myAppointments.filter((a) => a.status === 'Upcoming');
+  const upcomingApts = myAppointments.filter(
+    (a) => a.status === 'Upcoming' || a.status === 'Confirmed'
+  );
 
   const handleBookAppointment = (e) => {
     e.preventDefault();
@@ -94,6 +127,13 @@ function PatientDashboardContent() {
     setBookingMsg(`Appointment scheduled with ${doc.name} on ${aptDate}.`);
     setAptReason('');
     setShowBookModal(false);
+  };
+
+  const handleConfirmCancelApt = () => {
+    if (!cancelTargetApt) return;
+    updateAppointmentStatus(cancelTargetApt.id, 'Cancelled', 'patient');
+    setBookingMsg(`Cancelled appointment ${cancelTargetApt.id} with ${cancelTargetApt.doctorName}.`);
+    setCancelTargetApt(null);
   };
 
   return (
@@ -223,6 +263,7 @@ function PatientDashboardContent() {
                 display: 'flex',
                 flexWrap: 'wrap',
                 justifyContent: 'space-between',
+                alignItems: 'center',
                 gap: 14,
               }}
             >
@@ -236,13 +277,14 @@ function PatientDashboardContent() {
                 <div style={{ fontSize: '0.8rem', color: '#dbeafe', marginTop: 4 }}>
                   {patient.abhaAddress} • {patient.age} yrs, {patient.gender} • Blood Group: {patient.bloodGroup}
                 </div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <span className="badge badge-success">ABHA Verified (Sim)</span>
-                <div style={{ fontSize: '0.78rem', color: '#cbd5e1', marginTop: 6 }}>
-                  {patient.city}, {patient.state}
+                <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className="badge badge-success">ABHA Verified (Sim)</span>
+                  <span style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>
+                    {patient.city}, {patient.state}
+                  </span>
                 </div>
               </div>
+              <AbhaQrCode value={patient.abhaId} size={74} />
             </div>
 
             <div className="grid-3" style={{ gap: 10 }}>
@@ -323,11 +365,21 @@ function PatientDashboardContent() {
                       {apt.reason}
                     </div>
                   </div>
-                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <span className="badge badge-info">{apt.date}</span>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                  <div style={{ textAlign: 'right', flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
+                    <span className={`badge ${apt.status === 'Confirmed' ? 'badge-success' : 'badge-info'}`}>
+                      {apt.date} ({apt.status})
+                    </span>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                       {apt.time} • {apt.type}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setCancelTargetApt(apt)}
+                      className="btn btn-outline btn-sm"
+                      style={{ padding: '4px 10px', fontSize: '0.74rem', color: 'var(--danger)', borderColor: 'var(--danger-border)' }}
+                    >
+                      Cancel
+                    </button>
                   </div>
                 </div>
               ))
@@ -463,6 +515,19 @@ function PatientDashboardContent() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={Boolean(cancelTargetApt)}
+        title="Cancel Appointment"
+        message={
+          cancelTargetApt
+            ? `Are you sure you want to cancel your ${cancelTargetApt.type} with ${cancelTargetApt.doctorName} on ${cancelTargetApt.date}?`
+            : ''
+        }
+        confirmLabel="Cancel Appointment"
+        onConfirm={handleConfirmCancelApt}
+        onCancel={() => setCancelTargetApt(null)}
+      />
     </DashboardLayout>
   );
 }

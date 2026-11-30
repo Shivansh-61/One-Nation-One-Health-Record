@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { UserCircle, ShieldCheck, Save, CheckCircle2 } from 'lucide-react';
 import ProtectedRoute from '../../components/ProtectedRoute';
 import DashboardLayout from '../../components/DashboardLayout';
+import AbhaQrCode from '../../components/AbhaQrCode';
 import { useAuth, ROLE_LABELS } from '../../context/AuthContext';
 import { useHealth } from '../../context/HealthContext';
 
@@ -51,7 +52,7 @@ function ProfileContent() {
       });
     }
 
-    setSavedMsg('Profile settings saved to React application state.');
+    setSavedMsg('Profile settings saved to localStorage.');
   };
 
   return (
@@ -181,21 +182,29 @@ function ProfileContent() {
               color: '#ffffff',
               borderRadius: 16,
               padding: 22,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 16,
             }}
           >
-            <div style={{ fontSize: '0.72rem', color: '#7dd3fc', fontWeight: 700, textTransform: 'uppercase' }}>
-              {ROLE_LABELS[currentUser.role]} Registry Identifier
+            <div>
+              <div style={{ fontSize: '0.72rem', color: '#7dd3fc', fontWeight: 700, textTransform: 'uppercase' }}>
+                {ROLE_LABELS[currentUser.role]} Registry Identifier
+              </div>
+              <div style={{ fontFamily: 'Courier New, monospace', fontSize: '1.3rem', fontWeight: 700, margin: '6px 0' }}>
+                {currentUser.abhaId}
+              </div>
+              <div style={{ fontSize: '0.84rem', color: '#dbeafe' }}>
+                ABHA Address: {currentUser.abhaAddress}
+              </div>
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.16)', fontSize: '0.82rem' }}>
+                <div>Organization: {currentUser.organization}</div>
+                <div>Member Since: {currentUser.joinedDate}</div>
+              </div>
             </div>
-            <div style={{ fontFamily: 'Courier New, monospace', fontSize: '1.3rem', fontWeight: 700, margin: '6px 0' }}>
-              {currentUser.abhaId}
-            </div>
-            <div style={{ fontSize: '0.84rem', color: '#dbeafe' }}>
-              ABHA Address: {currentUser.abhaAddress}
-            </div>
-            <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.16)', fontSize: '0.82rem' }}>
-              <div>Organization: {currentUser.organization}</div>
-              <div>Member Since: {currentUser.joinedDate}</div>
-            </div>
+            <AbhaQrCode value={currentUser.abhaId} size={86} />
           </div>
 
           <div
@@ -208,8 +217,8 @@ function ProfileContent() {
               color: '#075985',
             }}
           >
-            This ABHA card is simulated for B.Tech academic demonstration. Refreshing the
-            browser resets in-memory session modifications back to initial dataset defaults.
+            This ABHA card &amp; QR code are simulated for B.Tech academic demonstration.
+            Changes are persisted in browser localStorage and can be reset anytime by an administrator.
           </div>
         </div>
       </div>
