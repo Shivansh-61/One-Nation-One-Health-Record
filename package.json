@@ -1,0 +1,23 @@
+{
+  "name": "one-nation-one-health-record-nextjs",
+  "private": true,
+  "version": "2.0.0",
+  "description": "One Nation One Health Record - ABHA Integrated Platform (Next.js App Router Migration)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "next": "^15.0.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "lucide-react": "^0.511.0"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3",
+    "eslint": "^8",
+    "eslint-config-next": "15.0.3"
+  }
+}
